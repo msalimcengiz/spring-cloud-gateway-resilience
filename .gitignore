@@ -1,0 +1,13 @@
+build/
+.gradle/
+.idea/
+*.iml
+rendered.yaml
+.demo-state/
+__pycache__/
+bench/results/*.json
+bench/results/*.txt
+chaos/results/*.txt
+chaos/results/*.json
+.env
+.chaos-state/

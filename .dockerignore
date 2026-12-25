@@ -1,0 +1,7 @@
+**/build/
+.gradle/
+.git/
+bench/
+chaos/
+demo/
+.demo-state/

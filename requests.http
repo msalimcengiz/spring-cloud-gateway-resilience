@@ -1,0 +1,37 @@
+# Try the stack by hand after `make up` (VS Code REST Client / JetBrains HTTP client).
+# Users and passwords are the demo values from deploy/keycloak/storefront-realm.json.
+@gateway = http://localhost:8100
+@keycloak = http://localhost:8101
+
+### 1. Get a token for alice (password grant; demo client)
+# @name login
+POST {{keycloak}}/realms/storefront/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=storefront-cli&username=alice&password=alice-demo-only
+
+### 2. Without a token → 401
+GET {{gateway}}/api/products/KB-100
+
+### 3. A product page: product + price (HTTP) + stock (gRPC). Note X-Trace-Id and X-RateLimit-Remaining.
+GET {{gateway}}/api/products/KB-100
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 4. Paste the X-Trace-Id into http://localhost:16687 to see the four services in one trace.
+
+### 5. Who catalog-service thinks you are (the token went through the gateway)
+GET {{gateway}}/api/whoami
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 6. All products
+GET {{gateway}}/api/products
+Authorization: Bearer {{login.response.body.access_token}}
+
+### 7. Unknown product → 404 problem document from catalog-service, passed through
+GET {{gateway}}/api/products/NOPE
+Authorization: Bearer {{login.response.body.access_token}}
+
+### Breaking things: the fault controls are only reachable inside the compose network, e.g.
+###   docker compose exec pricing wget -qO- --header 'Content-Type: application/json' --post-data '{"down":true}' http://localhost:8080/admin/faults
+###   docker compose kill -s KILL catalog-a catalog-b      (then request 3 → 503 catalog_unavailable)
+###   docker compose start catalog-a catalog-b

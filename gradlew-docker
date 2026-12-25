@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Runs Gradle in a container, so only Docker is needed. Testcontainers inside it starts Redis
+# as a sibling container through the Docker socket; this script makes its mapped port reachable
+# from the build container on each kind of Docker setup.
+# With JDK 25 installed you can simply run `./gradlew build` instead.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+net=(--network host -e TESTCONTAINERS_HOST_OVERRIDE=localhost)
+if docker info --format '{{.OperatingSystem}}' 2>/dev/null | grep -q "Docker Desktop"; then
+  # Docker Desktop: host networking is off by default; reach the ports through the host.
+  net=(--add-host host.docker.internal:host-gateway -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal)
+fi
+
+exec docker run --rm "${net[@]}" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v "$PWD":/src -v storefront-gradle:/home/gradle/.gradle -w /src -u root -e GRADLE_USER_HOME=/home/gradle/.gradle \
+  gradle:9.9.4-jdk25-noble gradle --no-daemon --console=plain "$@"

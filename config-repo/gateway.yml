@@ -1,0 +1,13 @@
+# Served to the gateway by the config server (GET /gateway/default).
+# Change a value, call POST /actuator/refresh on the gateway, and it applies without a restart.
+gateway:
+  rate-limit:
+    replenish-rate: 20   # requests per second, per user
+    burst-capacity: 40
+
+spring:
+  cloud:
+    discovery.client.simple.instances:
+      catalog:
+        - uri: http://catalog-a:8080
+        - uri: http://catalog-b:8080

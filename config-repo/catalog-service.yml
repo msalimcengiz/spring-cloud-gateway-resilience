@@ -1,0 +1,12 @@
+# Served to catalog-service by the config server (GET /catalog-service/default).
+catalog:
+  pricing:
+    base-url: http://pricing:8080
+    connect-timeout: 300ms
+    read-timeout: 500ms
+    shared-last-known-prices: true
+  inventory:
+    deadline: 400ms
+
+spring:
+  grpc.client.channel.inventory.target: static://inventory:9090

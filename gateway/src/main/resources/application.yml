@@ -1,0 +1,86 @@
+spring:
+  application.name: gateway
+  # Rate limits and the list of catalog instances come from the config server; these are the defaults.
+  config.import: "${CONFIG_IMPORT:optional:configserver:http://localhost:8888}"
+  data.redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:6379}
+    timeout: 300ms
+    connect-timeout: 300ms
+  security.oauth2.resourceserver.jwt:
+    issuer-uri: ${JWT_ISSUER_URI:http://localhost:8101/realms/storefront}
+    jwk-set-uri: ${JWT_JWK_SET_URI:http://localhost:8101/realms/storefront/protocol/openid-connect/certs}
+  cloud:
+    # No registry: the instances of each backend are listed here (or, on Kubernetes, one Service name).
+    discovery.client.simple.instances:
+      catalog:
+        - uri: ${CATALOG_URL:http://localhost:8082}
+    # The gateway asks every instance for its readiness every 2 s and sends traffic only to those
+    # that answer. Until a dead instance is noticed, the Retry filter below covers for it.
+    loadbalancer:
+      configurations: health-check
+      cache.enabled: false # the health-checked list is its own cache
+      health-check:
+        interval: 2s           # also the time an instance has to answer
+        update-results-list: false # publish each round's list as a whole, not instance by instance
+        path.default: /actuator/health/readiness
+    gateway.server.webflux:
+      httpclient:
+        connect-timeout: 300
+        response-timeout: 3s
+      routes:
+        - id: catalog
+          uri: lb://catalog
+          predicates:
+            - Path=/api/**
+          filters:
+            - StripPrefix=1
+            # 1. Per user, in Redis, so the limit holds across gateway instances.
+            - name: RequestRateLimiter
+              args:
+                key-resolver: "#{@userKeyResolver}"
+                redis-rate-limiter.replenishRate: ${gateway.rate-limit.replenish-rate}
+                redis-rate-limiter.burstCapacity: ${gateway.rate-limit.burst-capacity}
+            # 2. Time limit + circuit breaker around everything below; on failure, the fallback.
+            - name: CircuitBreaker
+              args:
+                name: catalog
+                fallbackUri: forward:/fallback/catalog
+                statusCodes: 500,502,503,504
+            # 3. A GET that could not be delivered is tried on the next instance.
+            - name: Retry
+              args:
+                retries: 2
+                methods: GET
+                series: SERVER_ERROR
+                backoff:
+                  firstBackoff: 30ms
+                  maxBackoff: 200ms
+                  factor: 2
+
+gateway:
+  rate-limit:
+    replenish-rate: 20   # requests per second, per user
+    burst-capacity: 40
+  resilience:
+    timeout: 4s
+    max-concurrent-calls: 500 # calls in flight to one backend; beyond that the fallback answers
+    sliding-window-size: 20
+    minimum-number-of-calls: 10
+    failure-rate-threshold: 50
+    wait-in-open-state: 5s
+    permitted-calls-in-half-open-state: 3
+
+server:
+  shutdown: graceful
+
+management:
+  # Health, metrics and refresh are on their own port, which is not published to the outside.
+  server.port: ${MANAGEMENT_PORT:8081}
+  endpoints.web.exposure.include: health,prometheus,metrics,refresh,gateway
+  endpoint.health.probes.enabled: true
+  tracing:
+    sampling.probability: ${TRACING_SAMPLING:0.1}
+    export.enabled: ${TRACING_EXPORT:false}
+  otlp.metrics.export.enabled: false # metrics are scraped by Prometheus, not pushed
+  opentelemetry.tracing.export.otlp.endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}

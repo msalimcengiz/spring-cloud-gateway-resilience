@@ -1,0 +1,84 @@
+{
+  "realm": "storefront",
+  "enabled": true,
+  "accessTokenLifespan": 3600,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      {
+        "name": "customer",
+        "description": "May browse the catalog"
+      },
+      {
+        "name": "admin",
+        "description": "Staff"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "storefront-cli",
+      "name": "Demo client (password grant, for scripts only)",
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": false
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "alice@storefront.local",
+      "firstName": "Alice",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "alice-demo-only",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "customer"
+      ]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "bob@storefront.local",
+      "firstName": "Bob",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bob-demo-only",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "customer"
+      ]
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "admin@storefront.local",
+      "firstName": "Admin",
+      "lastName": "Demo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin-demo-only",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "admin",
+        "customer"
+      ]
+    }
+  ]
+}

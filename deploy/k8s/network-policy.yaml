@@ -1,0 +1,47 @@
+# Who may call whom. Only the gateway is open; each backend accepts its one caller.
+# (Add your monitoring namespace to every rule if Prometheus scrapes from outside this one.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: catalog-from-gateway
+spec:
+  podSelector: { matchLabels: { app: catalog } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: gateway } } }]
+      ports: [{ port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pricing-from-catalog
+spec:
+  podSelector: { matchLabels: { app: pricing } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: catalog } } }]
+      ports: [{ port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inventory-from-catalog
+spec:
+  podSelector: { matchLabels: { app: inventory } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: catalog } } }]
+      ports: [{ port: 9090 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: config-server-from-its-clients
+spec:
+  podSelector: { matchLabels: { app: config-server } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: gateway } }
+        - podSelector: { matchLabels: { app: catalog } }
+      ports: [{ port: 8888 }]

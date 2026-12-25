@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package storefront.inventory.v1;
+
+option java_package = "com.msalimcengiz.storefront.inventory.v1";
+option java_multiple_files = true;
+
+service Inventory {
+  // How many units of a product can be sold right now.
+  rpc GetStock(StockRequest) returns (StockReply);
+}
+
+message StockRequest {
+  string sku = 1;
+}
+
+message StockReply {
+  string sku = 1;
+  int32 available = 2;
+  string warehouse = 3;
+}

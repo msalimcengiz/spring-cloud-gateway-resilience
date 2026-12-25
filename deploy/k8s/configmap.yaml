@@ -1,0 +1,45 @@
+# What every service needs before it can ask the config server for the rest.
+# Redis, Keycloak and the trace collector are not deployed here; these values point at them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storefront
+data:
+  CONFIG_IMPORT: configserver:http://config-server:8888
+  REDIS_HOST: redis.data.svc
+  JWT_ISSUER_URI: https://auth.example.com/realms/storefront
+  JWT_JWK_SET_URI: https://auth.example.com/realms/storefront/protocol/openid-connect/certs
+  TRACING_EXPORT: "true"
+  TRACING_SAMPLING: "0.05"
+  OTLP_TRACES_ENDPOINT: http://otel-collector.observability.svc:4318/v1/traces
+---
+# The files the config server serves. On Kubernetes a backend has one address, its Service, and
+# kube-proxy spreads the connections; the gateway's own instance list has a single entry.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-repo
+data:
+  gateway.yml: |
+    gateway:
+      rate-limit:
+        replenish-rate: 20
+        burst-capacity: 40
+    spring:
+      cloud:
+        discovery.client.simple.instances:
+          catalog:
+            - uri: http://catalog:80
+  catalog-service.yml: |
+    catalog:
+      pricing:
+        base-url: http://pricing:80
+        connect-timeout: 300ms
+        read-timeout: 500ms
+        shared-last-known-prices: true
+      inventory:
+        deadline: 400ms
+    spring:
+      # Headless Service + dns:/// : the client sees every pod. gRPC keeps one long-lived HTTP/2
+      # connection, so behind a normal Service all calls would stay on the pod it first reached.
+      grpc.client.channel.inventory.target: dns:///inventory.storefront.svc.cluster.local:9090

@@ -1,0 +1,122 @@
+# Local stack: the gateway in front of two catalog instances, which call pricing (HTTP) and
+# inventory (gRPC); plus the config server, Redis, Keycloak and Jaeger.
+# Every password below is a throwaway demo value; real ones come from a Secret (see deploy/k8s).
+name: storefront
+
+x-app: &app
+  restart: unless-stopped
+  environment: &env
+    TRACING_EXPORT: "true"
+    TRACING_SAMPLING: "${TRACING_SAMPLING:-1.0}"
+    OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+    JWT_ISSUER_URI: http://keycloak:8080/realms/storefront
+    JWT_JWK_SET_URI: http://keycloak:8080/realms/storefront/protocol/openid-connect/certs
+
+x-health: &health
+  interval: 3s
+  timeout: 3s
+  retries: 40
+
+x-catalog: &catalog
+  <<: *app
+  build: { context: ., args: { MODULE: catalog-service } }
+  environment: &catalog-env
+    <<: *env
+    # Not optional here: without its configuration the service must not start.
+    CONFIG_IMPORT: configserver:http://config-server:8888
+    PRICING_BULKHEAD: "${PRICING_BULKHEAD:-50}"
+    REDIS_HOST: redis
+  depends_on:
+    config-server: { condition: service_healthy }
+    keycloak: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    pricing: { condition: service_healthy }
+    inventory: { condition: service_healthy }
+  healthcheck:
+    <<: *health
+    test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"]
+
+services:
+  redis:
+    image: redis:7-alpine
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, timeout: 2s, retries: 20 }
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD:-Local-demo-only-1}"
+      # Tokens always carry this issuer, whether they were requested inside the compose network or through localhost:8101.
+      KC_HOSTNAME: http://keycloak:8080
+      KC_HOSTNAME_STRICT: "false"
+      KC_HEALTH_ENABLED: "true"
+    ports: ["8101:8080"]
+    volumes: ["./deploy/keycloak:/opt/keycloak/data/import:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+    restart: unless-stopped
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment: { COLLECTOR_OTLP_ENABLED: "true" }
+    ports: ["16687:16686"]
+    restart: unless-stopped
+
+  config-server:
+    <<: *app
+    build: { context: ., args: { MODULE: config-server } }
+    environment:
+      CONFIG_LOCATIONS: file:/config-repo,file:/config-overrides
+    volumes:
+      - ./config-repo:/config-repo:ro
+      - "${CONFIG_OVERRIDES:-./deploy/config-overrides}:/config-overrides:ro"
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://localhost:8888/actuator/health/readiness"]
+
+  pricing:
+    <<: *app
+    build: { context: ., args: { MODULE: pricing-service } }
+    healthcheck: &healthz
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/actuator/health/readiness"]
+
+  inventory:
+    <<: *app
+    build: { context: ., args: { MODULE: inventory-service } }
+    healthcheck: *healthz
+
+  catalog-a: *catalog
+  catalog-b: *catalog
+
+  # Only for `make bench`: the same service on platform threads (200 Tomcat threads).
+  catalog-platform:
+    <<: *catalog
+    profiles: ["bench"]
+    environment:
+      <<: *catalog-env
+      VIRTUAL_THREADS: "false"
+      TOMCAT_THREADS: "200"
+
+  gateway:
+    <<: *app
+    build: { context: ., args: { MODULE: gateway } }
+    environment:
+      <<: *env
+      CONFIG_IMPORT: configserver:http://config-server:8888
+      REDIS_HOST: redis
+    ports: ["8100:8080"]   # the management port 8081 (health, metrics, refresh) is not published
+    depends_on:
+      config-server: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+      catalog-a: { condition: service_healthy }
+      catalog-b: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health/readiness"]

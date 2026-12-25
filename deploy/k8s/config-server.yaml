@@ -1,0 +1,69 @@
+# Started first: the other services read their settings from it at startup and fail without it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: config-server
+  labels: { app: config-server }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: config-server }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: { app: config-server }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8888"
+    spec:
+      # server.shutdown=graceful: in-flight requests finish before the JVM exits.
+      terminationGracePeriodSeconds: 40
+      securityContext: { runAsNonRoot: true, runAsUser: 100, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: app
+          image: ghcr.io/msalimcengiz/spring-cloud-gateway-resilience-config-server
+          ports:
+            - { name: http, containerPort: 8888 }
+          envFrom:
+            - configMapRef: { name: storefront }
+          env:
+            - { name: CONFIG_LOCATIONS, value: "file:/config-repo" }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 384Mi }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 3
+            failureThreshold: 40
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 5
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: config-repo, mountPath: /config-repo, readOnly: true }
+      volumes:
+        - name: config-repo
+          configMap: { name: config-repo }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: config-server
+spec:
+  selector: { app: config-server }
+  ports:
+    - { name: http, port: 8888, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: config-server
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: config-server }
