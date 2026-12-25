@@ -15,6 +15,7 @@
 #   - the gateway process was never restarted and is healthy
 #   - once everything is running again, pages are complete again
 set -euo pipefail
+trap 'echo "chaos/run.sh failed at line $LINENO" >&2' ERR
 cd "$(dirname "$0")/.."
 
 DURATION=${DURATION:-90}
@@ -65,7 +66,8 @@ wait
 echo "load finished; $kills single kills, Redis: $redis_killed, both catalog instances: $both_killed"
 
 # Recovery: everything is running again; within two minutes 30 pages in a row must be complete.
-docker compose up -d --wait >/dev/null 2>&1
+# The loop below is the check; a service that needs longer than compose is willing to wait is not a failure yet.
+docker compose up -d --wait >/dev/null 2>&1 || { echo "not everything healthy yet:"; docker compose ps -a --format '  {{.Name}}: {{.Status}}'; }
 recovered=no
 for _ in $(seq 1 24); do
   docker run --rm --network storefront_default -v "$PWD/chaos:/scripts:ro" -e DURATION=2s -e VUS=1 grafana/k6:1.2.3 run --quiet /scripts/load.js \
